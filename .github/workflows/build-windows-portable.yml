@@ -1,0 +1,77 @@
+name: Build Windows Portable
+
+# Lightweight auto-packaging for this fork: builds the unsigned portable
+# .exe on windows-latest and uploads it as an artifact. Needs no secrets:
+# the repo's signed release pipeline (release.yml) requires Azure signing
+# credentials that this fork does not have, so this workflow uses the
+# unsigned config instead (first-run SmartScreen warning applies).
+# After this lands, every push to main produces a downloadable portable exe.
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "LICENSE"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-windows-portable:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: "npm"
+
+      - name: Setup MSVC environment
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install platform-specific native binaries
+        run: npm install @rollup/rollup-win32-x64-msvc lightningcss-win32-x64-msvc @tailwindcss/oxide-win32-x64-msvc --no-save
+
+      - name: Cache native binaries
+        uses: actions/cache@v4
+        with:
+          path: resources/bin
+          key: windows-x64-bin-${{ hashFiles('scripts/download-*.js', 'src/helpers/*CppRelease.js', 'resources/windows-system-audio-helper.c', 'resources/windows-mic-listener.c') }}
+
+      - name: Cache Electron
+        uses: actions/cache@v4
+        with:
+          path: ~/AppData/Local/electron/Cache
+          key: windows-electron-${{ hashFiles('package-lock.json') }}
+          restore-keys: windows-electron-
+
+      - name: Build portable (unsigned)
+        # npm runs prebuild:win first (native helpers + binary downloads),
+        # then build:renderer + electron-builder --win with the unsigned
+        # config, which inherits win.target ["portable"] from
+        # electron-builder.json.
+        run: npm run build:win -- --publish never --config electron-builder.unsigned-win.json
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRAND_FONTS_REQUIRED: "1"
+          VITE_AUTH_URL: ${{ vars.VITE_AUTH_URL || 'https://auth.openwhispr.com' }}
+
+      - name: Upload portable exe
+        uses: actions/upload-artifact@v7
+        with:
+          name: openwhispr-portable-windows
+          path: dist/*.exe
+          retention-days: 7

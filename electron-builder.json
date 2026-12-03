@@ -180,7 +180,7 @@
     }
   },
   "win": {
-    "target": ["nsis"],
+    "target": ["portable"],
     "icon": "src/assets/icon.ico",
     "forceCodeSigning": true,
     "azureSignOptions": {
